@@ -1,46 +1,65 @@
 
-name: Download and Sync Repository
+name: Download Repository to Folder
 
 on:
   workflow_dispatch:
-
-permissions:
-  contents: write
+    inputs:
+      repository_url:
+        description: "URL GitHub repository sumber"
+        required: true
+        default: "https://github.com/darielzva/mizze-test-esp-aim.git"
+        type: string
 
 jobs:
-  sync:
+  download:
     runs-on: ubuntu-latest
 
+    permissions:
+      contents: write
+
     steps:
-      - name: Checkout destination repository
+      - name: Checkout destination
         uses: actions/checkout@v4
-        with:
-          ref: ${{ github.ref_name }}
 
-      - name: Download source repository
+      - name: Download repository
+        env:
+          REPO_URL: ${{ inputs.repository_url }}
         run: |
-          git clone --depth 1 \
-            https://github.com/darielzva/mizze-test-esp-aim.git \
-            /tmp/source-repo
+          set -e
 
-      - name: Copy repository files
+          REPO_NAME=$(basename "${REPO_URL%.git}")
+
+          if [ -z "$REPO_NAME" ] || [ "$REPO_NAME" = "." ]; then
+            echo "Invalid repository URL"
+            exit 1
+          fi
+
+          echo "REPO_NAME=$REPO_NAME" >> "$GITHUB_ENV"
+
+          git clone --depth 1 "$REPO_URL" /tmp/source
+
+      - name: Copy into repository folder
         run: |
+          mkdir -p "$REPO_NAME"
+
           rsync -av --delete \
             --exclude='.git/' \
-            --exclude='.github/' \
-            /tmp/source-repo/ ./
+            /tmp/source/ "$REPO_NAME/"
 
-      - name: Commit and Push
+          rm -rf "$REPO_NAME/.git"
+
+      - name: Commit and push
         run: |
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git add -A
+          git add -A "$REPO_NAME"
 
           if git diff --cached --quiet; then
-            echo "No changes detected."
+            echo "No changes detected"
             exit 0
           fi
 
-          git commit -m "Sync source repository"
-          git push origin HEAD:${{ github.ref_name }}
+          git commit -m "Update $REPO_NAME"
+          git push
